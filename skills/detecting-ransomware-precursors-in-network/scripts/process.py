@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-Ransomware Precursor Detection Engine
+勒索软件前驱活动检测引擎
 
-Analyzes network logs (Zeek format) to detect ransomware precursor patterns:
-- C2 beaconing detection via statistical interval analysis
-- Internal reconnaissance scanning
-- Kerberoasting and credential harvesting indicators
-- Admin share enumeration
-- Data staging via large SMB transfers
+分析网络日志（Zeek 格式）以检测勒索软件前驱模式：
+- 通过统计间隔分析进行 C2 信标检测
+- 内部侦察扫描
+- Kerberoasting 和凭据采集指标
+- 管理共享枚举
+- 通过大型 SMB 传输进行数据暂存
 
-Reads Zeek TSV logs and generates structured alerts.
+读取 Zeek TSV 日志并生成结构化告警。
 """
 
 import csv
@@ -40,7 +40,7 @@ class PrecursorAlert:
 
 
 class BeaconDetector:
-    """Detects C2 beaconing by analyzing connection interval patterns."""
+    """通过分析连接间隔模式检测 C2 信标行为。"""
 
     def __init__(self, min_connections: int = 20, beacon_score_threshold: float = 0.7):
         self.min_connections = min_connections
@@ -56,7 +56,7 @@ class BeaconDetector:
         })
 
     def calculate_beacon_score(self, timestamps: list) -> dict:
-        """Calculate beacon score based on connection interval regularity."""
+        """根据连接间隔规律性计算信标评分。"""
         if len(timestamps) < self.min_connections:
             return {"score": 0.0, "interval": 0, "jitter": 0}
 
@@ -70,25 +70,25 @@ class BeaconDetector:
         if median_interval == 0:
             return {"score": 0.0, "interval": 0, "jitter": 0}
 
-        # Calculate coefficient of variation (lower = more regular = more likely beacon)
+        # 计算变异系数（越低越规律，越可能是信标）
         try:
             stdev = statistics.stdev(intervals)
             cv = stdev / median_interval
         except statistics.StatisticsError:
             cv = 0
 
-        # Beacon score: inverse of coefficient of variation, capped at 1.0
-        # Perfect beacon (cv=0) scores 1.0, high variation scores low
+        # 信标评分：变异系数的倒数，上限为 1.0
+        # 完美信标（cv=0）得分 1.0，高变异得分低
         if cv == 0:
             score = 1.0
         else:
             score = max(0, min(1.0, 1.0 - cv))
 
-        # Penalize very short intervals (likely legitimate keep-alives under 5s)
+        # 对极短间隔降分（5 秒以内可能是合法的 keepalive）
         if median_interval < 5:
             score *= 0.5
 
-        # Penalize very long intervals (over 1 hour - less likely active C2)
+        # 对极长间隔降分（超过 1 小时——不太可能是活跃 C2）
         if median_interval > 3600:
             score *= 0.7
 
@@ -100,14 +100,14 @@ class BeaconDetector:
         }
 
     def detect(self) -> list:
-        """Detect beaconing patterns in collected connections."""
+        """检测已采集连接中的信标模式。"""
         alerts = []
         for (src_ip, dst_ip), conns in self.connections.items():
             timestamps = [c["ts"] for c in conns]
             result = self.calculate_beacon_score(timestamps)
 
             if result["score"] >= self.beacon_score_threshold:
-                # Check for consistent payload sizes (another beacon indicator)
+                # 检查载荷大小一致性（另一个信标指标）
                 orig_sizes = [c["orig_bytes"] for c in conns if c["orig_bytes"] > 0]
                 size_consistency = 0.0
                 if len(orig_sizes) >= 5:
@@ -126,21 +126,21 @@ class BeaconDetector:
                         timestamp=datetime.fromtimestamp(max(timestamps)).isoformat(),
                         source_ip=src_ip,
                         dest_ip=dst_ip,
-                        category="C2 Beaconing",
+                        category="C2 信标",
                         confidence=confidence,
-                        kill_chain_phase="Command and Control",
+                        kill_chain_phase="命令与控制",
                         description=(
-                            f"Beaconing pattern detected: {result['connection_count']} connections "
-                            f"at {result['interval']}s intervals (jitter: {result['jitter']}s, "
-                            f"beacon score: {combined_score:.3f})"
+                            f"检测到信标模式：{result['connection_count']} 个连接，"
+                            f"间隔 {result['interval']} 秒（抖动：{result['jitter']} 秒，"
+                            f"信标评分：{combined_score:.3f}）"
                         ),
-                        mitre_technique="T1071 - Application Layer Protocol",
+                        mitre_technique="T1071 - 应用层协议",
                         evidence=[
-                            f"Beacon score: {combined_score:.3f}",
-                            f"Interval: {result['interval']}s",
-                            f"Jitter: {result['jitter']}s",
-                            f"Payload size consistency: {size_consistency:.3f}",
-                            f"Connections: {result['connection_count']}",
+                            f"信标评分：{combined_score:.3f}",
+                            f"间隔：{result['interval']} 秒",
+                            f"抖动：{result['jitter']} 秒",
+                            f"载荷大小一致性：{size_consistency:.3f}",
+                            f"连接数：{result['connection_count']}",
                         ],
                     )
                     alerts.append(alert)
@@ -148,7 +148,7 @@ class BeaconDetector:
 
 
 class ScanDetector:
-    """Detects internal reconnaissance scanning."""
+    """检测内部侦察扫描行为。"""
 
     def __init__(self, unique_dest_threshold: int = 30, time_window_seconds: int = 300):
         self.threshold = unique_dest_threshold
@@ -183,29 +183,29 @@ class ScanDetector:
                         timestamp=datetime.fromtimestamp(sorted_conns[window_end]["ts"]).isoformat(),
                         source_ip=src_ip,
                         dest_ip="Multiple",
-                        category="Internal Reconnaissance",
+                        category="内部侦察",
                         confidence="High" if len(unique_dests) >= self.threshold * 2 else "Medium",
-                        kill_chain_phase="Discovery",
+                        kill_chain_phase="发现",
                         description=(
-                            f"Internal scan: {len(unique_dests)} unique destinations on "
-                            f"{len(unique_ports)} ports within {self.window}s window"
+                            f"内部扫描：在 {self.window} 秒窗口内对 "
+                            f"{len(unique_ports)} 个端口扫描了 {len(unique_dests)} 个唯一目标"
                         ),
-                        mitre_technique="T1046 - Network Service Discovery",
+                        mitre_technique="T1046 - 网络服务发现",
                         evidence=[
-                            f"Unique destinations: {len(unique_dests)}",
-                            f"Unique ports: {sorted(unique_ports)}",
-                            f"Total connections: {len(window_conns)}",
-                            f"Time window: {self.window}s",
+                            f"唯一目标数：{len(unique_dests)}",
+                            f"唯一端口：{sorted(unique_ports)}",
+                            f"总连接数：{len(window_conns)}",
+                            f"时间窗口：{self.window} 秒",
                         ],
                     )
                     alerts.append(alert)
-                    break  # One alert per source IP per window
+                    break  # 每个源 IP 每个窗口只生成一个告警
 
         return alerts
 
 
 class CredentialHarvestDetector:
-    """Detects Kerberoasting and credential harvesting patterns."""
+    """检测 Kerberoasting 和凭据采集模式。"""
 
     def __init__(self, kerberoast_threshold: int = 5):
         self.threshold = kerberoast_threshold
@@ -225,7 +225,7 @@ class CredentialHarvestDetector:
     def detect(self) -> list:
         alerts = []
 
-        # Kerberoasting: multiple TGS requests for unique services with RC4 encryption
+        # Kerberoasting：对多个唯一服务发起 RC4 加密的 TGS 请求
         for src_ip, requests in self.tgs_requests.items():
             rc4_requests = [r for r in requests if "rc4" in r.get("enc_type", "").lower()
                           or "23" in str(r.get("enc_type", ""))]
@@ -239,21 +239,21 @@ class CredentialHarvestDetector:
                     dest_ip="Domain Controller",
                     category="Kerberoasting",
                     confidence="High",
-                    kill_chain_phase="Credential Access",
+                    kill_chain_phase="凭据访问",
                     description=(
-                        f"Possible Kerberoasting: {len(unique_services)} unique service ticket "
-                        f"requests with RC4 encryption from single host"
+                        f"疑似 Kerberoasting：单主机发出 {len(unique_services)} 个"
+                        f"唯一服务票据请求（RC4 加密）"
                     ),
                     mitre_technique="T1558.003 - Kerberoasting",
                     evidence=[
-                        f"Unique services targeted: {len(unique_services)}",
-                        f"RC4 encryption requests: {len(rc4_requests)}",
-                        f"Services: {list(unique_services)[:10]}",
+                        f"目标唯一服务数：{len(unique_services)}",
+                        f"RC4 加密请求数：{len(rc4_requests)}",
+                        f"服务：{list(unique_services)[:10]}",
                     ],
                 )
                 alerts.append(alert)
 
-        # SMB brute force
+        # SMB 暴力破解
         for src_ip, count in self.smb_failures.items():
             if count >= 10:
                 alert = PrecursorAlert(
@@ -261,12 +261,12 @@ class CredentialHarvestDetector:
                     timestamp=datetime.now().isoformat(),
                     source_ip=src_ip,
                     dest_ip="Multiple",
-                    category="SMB Brute Force",
+                    category="SMB 暴力破解",
                     confidence="Medium",
-                    kill_chain_phase="Credential Access",
-                    description=f"SMB authentication failures: {count} failed attempts",
-                    mitre_technique="T1110 - Brute Force",
-                    evidence=[f"Failed SMB auth count: {count}"],
+                    kill_chain_phase="凭据访问",
+                    description=f"SMB 认证失败：{count} 次失败尝试",
+                    mitre_technique="T1110 - 暴力破解",
+                    evidence=[f"SMB 认证失败次数：{count}"],
                 )
                 alerts.append(alert)
 
@@ -274,7 +274,7 @@ class CredentialHarvestDetector:
 
 
 class AdminShareDetector:
-    """Detects suspicious access to administrative shares (C$, ADMIN$, IPC$)."""
+    """检测对管理共享（C$、ADMIN$、IPC$）的可疑访问。"""
 
     def __init__(self, threshold: int = 5):
         self.threshold = threshold
@@ -299,17 +299,17 @@ class AdminShareDetector:
                     timestamp=datetime.now().isoformat(),
                     source_ip=src_ip,
                     dest_ip="Multiple",
-                    category="Admin Share Enumeration",
+                    category="管理共享枚举",
                     confidence="High" if len(total_targets) >= self.threshold * 2 else "Medium",
-                    kill_chain_phase="Lateral Movement",
+                    kill_chain_phase="横向移动",
                     description=(
-                        f"Admin share access to {len(total_targets)} hosts: "
-                        f"shares accessed: {list(shares.keys())}"
+                        f"管理共享访问了 {len(total_targets)} 台主机："
+                        f"访问的共享：{list(shares.keys())}"
                     ),
-                    mitre_technique="T1021.002 - SMB/Windows Admin Shares",
+                    mitre_technique="T1021.002 - SMB/Windows 管理共享",
                     evidence=[
-                        f"Unique targets: {len(total_targets)}",
-                        f"Shares accessed: {dict((s, len(t)) for s, t in shares.items())}",
+                        f"唯一目标数：{len(total_targets)}",
+                        f"访问的共享：{dict((s, len(t)) for s, t in shares.items())}",
                     ],
                 )
                 alerts.append(alert)
@@ -318,7 +318,7 @@ class AdminShareDetector:
 
 
 class RansomwarePrecursorEngine:
-    """Orchestrates all detection modules."""
+    """协调所有检测模块。"""
 
     def __init__(self):
         self.beacon_detector = BeaconDetector()
@@ -328,7 +328,7 @@ class RansomwarePrecursorEngine:
         self.alerts = []
 
     def load_zeek_conn_log(self, filepath: str):
-        """Parse Zeek conn.log for beacon and scan detection."""
+        """解析 Zeek conn.log 以进行信标和扫描检测。"""
         with open(filepath, "r") as f:
             for line in f:
                 if line.startswith("#"):
@@ -346,18 +346,18 @@ class RansomwarePrecursorEngine:
                     orig_bytes = int(fields[9]) if fields[9] != "-" else 0
                     resp_bytes = int(fields[10]) if fields[10] != "-" else 0
 
-                    # Feed to beacon detector (external destinations)
+                    # 发送至信标检测器（外部目标）
                     if not self._is_internal(dst_ip):
                         self.beacon_detector.add_connection(src_ip, dst_ip, ts, orig_bytes, resp_bytes)
 
-                    # Feed to scan detector (internal destinations)
+                    # 发送至扫描检测器（内部目标）
                     if self._is_internal(src_ip) and self._is_internal(dst_ip):
                         self.scan_detector.add_connection(src_ip, dst_ip, dst_port, ts)
                 except (ValueError, IndexError):
                     continue
 
     def _is_internal(self, ip: str) -> bool:
-        """Check if IP is in RFC1918 private range."""
+        """检查 IP 是否属于 RFC1918 私有地址范围。"""
         parts = ip.split(".")
         if len(parts) != 4:
             return False
@@ -375,51 +375,51 @@ class RansomwarePrecursorEngine:
         return False
 
     def run_detection(self) -> list:
-        """Run all detectors and return combined alerts."""
+        """运行所有检测器并返回合并后的告警。"""
         self.alerts = []
         self.alerts.extend(self.beacon_detector.detect())
         self.alerts.extend(self.scan_detector.detect())
         self.alerts.extend(self.cred_detector.detect())
         self.alerts.extend(self.share_detector.detect())
 
-        # Sort by confidence (High first)
+        # 按置信度排序（High 优先）
         confidence_order = {"High": 0, "Medium": 1, "Low": 2}
         self.alerts.sort(key=lambda a: confidence_order.get(a.confidence, 3))
 
         return self.alerts
 
     def generate_report(self) -> str:
-        """Generate formatted detection report."""
+        """生成格式化的检测报告。"""
         if not self.alerts:
             self.run_detection()
 
         lines = []
         lines.append("=" * 70)
-        lines.append("RANSOMWARE PRECURSOR DETECTION REPORT")
+        lines.append("勒索软件前驱活动检测报告")
         lines.append("=" * 70)
-        lines.append(f"Generated: {datetime.now().isoformat()}")
-        lines.append(f"Total Alerts: {len(self.alerts)}")
+        lines.append(f"生成时间：{datetime.now().isoformat()}")
+        lines.append(f"告警总数：{len(self.alerts)}")
 
         by_category = defaultdict(list)
         for alert in self.alerts:
             by_category[alert.category].append(alert)
 
-        lines.append(f"\nAlert Categories:")
+        lines.append(f"\n告警类别：")
         for cat, cat_alerts in sorted(by_category.items()):
             lines.append(f"  - {cat}: {len(cat_alerts)}")
 
         lines.append("")
         for i, alert in enumerate(self.alerts, 1):
             lines.append("-" * 50)
-            lines.append(f"Alert #{i}: {alert.alert_id}")
-            lines.append(f"  Category: {alert.category}")
-            lines.append(f"  Confidence: {alert.confidence}")
-            lines.append(f"  Kill Chain: {alert.kill_chain_phase}")
-            lines.append(f"  Source: {alert.source_ip}")
-            lines.append(f"  Destination: {alert.dest_ip}")
-            lines.append(f"  MITRE: {alert.mitre_technique}")
-            lines.append(f"  Description: {alert.description}")
-            lines.append(f"  Evidence:")
+            lines.append(f"告警 #{i}: {alert.alert_id}")
+            lines.append(f"  类别：{alert.category}")
+            lines.append(f"  置信度：{alert.confidence}")
+            lines.append(f"  Kill Chain：{alert.kill_chain_phase}")
+            lines.append(f"  源 IP：{alert.source_ip}")
+            lines.append(f"  目标 IP：{alert.dest_ip}")
+            lines.append(f"  MITRE：{alert.mitre_technique}")
+            lines.append(f"  描述：{alert.description}")
+            lines.append(f"  证据：")
             for e in alert.evidence:
                 lines.append(f"    - {e}")
 
@@ -429,26 +429,26 @@ class RansomwarePrecursorEngine:
 
 
 def main():
-    """Run detection engine with sample data or Zeek log file."""
+    """使用示例数据或 Zeek 日志文件运行检测引擎。"""
     engine = RansomwarePrecursorEngine()
 
-    # Check for Zeek conn.log argument
+    # 检查 Zeek conn.log 参数
     if len(sys.argv) > 1:
         log_file = sys.argv[1]
         if os.path.exists(log_file):
-            print(f"Loading Zeek conn.log: {log_file}")
+            print(f"加载 Zeek conn.log：{log_file}")
             engine.load_zeek_conn_log(log_file)
         else:
-            print(f"File not found: {log_file}")
+            print(f"文件未找到：{log_file}")
             sys.exit(1)
     else:
-        # Demo with simulated data
-        print("No Zeek log provided. Running with simulated beacon data...")
+        # 使用模拟数据演示
+        print("未提供 Zeek 日志，使用模拟信标数据运行...")
         import time
 
-        base_time = time.time() - 3600  # 1 hour ago
+        base_time = time.time() - 3600  # 1 小时前
 
-        # Simulate Cobalt Strike beacon (60-second interval)
+        # 模拟 Cobalt Strike 信标（60 秒间隔）
         for i in range(40):
             jitter = (i % 3) * 2  # Small jitter
             engine.beacon_detector.add_connection(
@@ -457,21 +457,21 @@ def main():
                 orig_bytes=48, resp_bytes=128,
             )
 
-        # Simulate internal port scan
+        # 模拟内部端口扫描
         for i in range(50):
             engine.scan_detector.add_connection(
                 "10.1.5.42", f"10.1.5.{100 + i}", 445,
                 base_time + 1800 + (i * 2),
             )
 
-        # Simulate Kerberoasting
+        # 模拟 Kerberoasting
         for i in range(8):
             engine.cred_detector.add_kerberos_event(
                 "10.1.5.42", f"MSSQLSvc/sql{i}.corp.local:1433",
                 "rc4-hmac", base_time + 2000 + (i * 5),
             )
 
-        # Simulate admin share access
+        # 模拟管理共享访问
         for i in range(12):
             engine.share_detector.add_share_access(
                 "10.1.5.42", f"10.1.5.{200 + i}", "ADMIN$",
@@ -481,12 +481,12 @@ def main():
     report = engine.generate_report()
     print(report)
 
-    # Export alerts as JSON
+    # 将告警导出为 JSON
     alerts_json = [asdict(a) for a in engine.alerts]
     output_path = Path(__file__).parent / "precursor_alerts.json"
     with open(output_path, "w") as f:
         json.dump(alerts_json, f, indent=2)
-    print(f"\nAlerts exported to: {output_path}")
+    print(f"\n告警已导出至：{output_path}")
 
 
 if __name__ == "__main__":
