@@ -1,0 +1,39 @@
+{
+  "name": "cybersecurity-skills-zh",
+  "owner": {
+    "name": "mukul975",
+    "email": "mukul975@users.noreply.github.com"
+  },
+  "metadata": {
+    "description": "734+ 面向 AI Agent 和安全从业者的网络安全技能，涵盖 Web 安全、渗透测试、取证、威胁情报、云安全等领域。中文翻译版本。",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "cybersecurity-skills-zh",
+      "source": "./",
+      "description": "734+ 网络安全技能，涵盖 Web 安全、渗透测试、DFIR、威胁情报、云安全、恶意软件分析等领域。中文版本。",
+      "version": "1.0.0",
+      "author": {
+        "name": "mukul975"
+      },
+      "license": "Apache-2.0",
+      "keywords": [
+        "cybersecurity",
+        "pentesting",
+        "forensics",
+        "threat-intelligence",
+        "cloud-security",
+        "malware-analysis",
+        "incident-response",
+        "zero-trust",
+        "devsecops",
+        "chinese",
+        "zh-CN"
+      ],
+      "category": "security",
+      "homepage": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills",
+      "repository": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills"
+    }
+  ]
+}
