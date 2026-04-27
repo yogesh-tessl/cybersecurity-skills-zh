@@ -1,12 +1,9 @@
 ---
 name: implementing-beyondcorp-zero-trust-access-model
-description: >
-  实施 Google 的 BeyondCorp 零信任访问模型，通过 IAP、Access Context Manager
-  和 Chrome Enterprise Premium，消除网络边界的隐式信任，强制执行基于身份的访问控制，
-  实现无 VPN 的安全应用访问。
+description: "实施 Google 的 BeyondCorp 零信任访问模型，通过 IAP、Access Context Manager 和 Chrome Enterprise Premium，消除网络边界的隐式信任，强制执行基于身份的访问控制，实现无 VPN 的安全应用访问。适用于将传统 VPN 替换为零信任架构、部署 Identity-Aware Proxy、配置设备信任策略、或为远程办公实施上下文感知访问控制时使用。"
 domain: cybersecurity
 subdomain: zero-trust-architecture
-tags: [beyondcorp, zero-trust, google-cloud, iap, identity-aware-proxy, ztna, access-context-manager]
+tags: [beyondcorp, zero-trust, zero-trust-architecture, google-cloud, iap, identity-aware-proxy, ztna, access-context-manager, vpn-replacement, remote-access-security, device-trust]
 version: "1.0"
 author: mahipal
 license: Apache-2.0
@@ -82,6 +79,10 @@ gcloud access-context-manager levels create high-trust \
   --custom-level-spec=high-trust-cel.yaml
 ```
 
+**验证检查点**：运行 `gcloud access-context-manager levels list --policy=POLICY_ID` 确认访问级别已正确创建。如创建失败，检查组织 ID 和策略权限（需要 `accesscontextmanager.policies.create` 权限）。
+
+**回滚**：使用 `gcloud access-context-manager levels delete LEVEL_NAME --policy=POLICY_ID` 删除错误配置的访问级别。
+
 ### 步骤 2：在应用上部署 Identity-Aware Proxy
 
 在后端服务上启用 IAP，在授予访问前强制执行身份验证。
@@ -114,6 +115,10 @@ gcloud run services add-iam-policy-binding internal-api \
   --region=us-central1
 ```
 
+**验证检查点**：运行 `gcloud iap web get-iam-policy --resource-type=backend-services --service=internal-app-backend` 确认 IAP 已启用。通过浏览器访问应用 URL，应出现 Google 登录页面。
+
+**回滚**：使用 `gcloud compute backend-services update internal-app-backend --no-iap --global` 禁用 IAP 恢复原始访问方式。
+
 ### 步骤 3：配置带访问级别条件的 IAM 绑定
 
 将 IAP 访问与具有访问级别要求的特定组绑定。
@@ -143,6 +148,10 @@ gcloud iap settings set --project=PROJECT_ID \
   --max-session-duration=3600s
 ```
 
+**验证检查点**：使用测试用户访问受保护应用，验证符合访问级别的用户可访问，不符合的用户被拒绝。检查 `gcloud logging read 'resource.type="iap_tunnel"' --limit=5` 确认访问决策日志正常。
+
+**回滚**：使用 `gcloud iap web remove-iam-policy-binding` 移除错误的 IAM 条件绑定。注意：先在非生产环境测试条件表达式。
+
 ### 步骤 4：在企业设备上部署端点验证
 
 推出 Chrome Enterprise Endpoint Verification（端点验证）以收集设备态势数据。
@@ -168,6 +177,8 @@ gcloud beyondcorp app connections create crowdstrike-connector \
 # 列出已注册设备及其合规状态
 gcloud alpha devices list --format="table(name,deviceType,complianceState)"
 ```
+
+**验证检查点**：运行 `gcloud alpha devices list --format="table(name,deviceType,complianceState)" --limit=10` 确认设备已注册并报告合规状态。预留 1-2 周设备注册引导期再强制执行设备态势要求。
 
 ### 步骤 5：实施 BeyondCorp Enterprise 威胁防护
 
@@ -196,6 +207,10 @@ gcloud logging read '
   timestamp >= "2026-02-22T00:00:00Z"
 ' --project=PROJECT_ID --format=json --limit=100
 ```
+
+**验证检查点**：运行 `gcloud beyondcorp app connections list --project=PROJECT_ID --location=us-central1` 验证连接器状态为 ACTIVE。通过内部网络测试本地应用是否可通过 IAP 隧道访问。
+
+**回滚**：使用 `gcloud beyondcorp app connections delete CONNECTION_NAME --project=PROJECT_ID --location=us-central1` 删除错误配置的连接。本地应用将恢复为直接内网访问。
 
 ### 步骤 6：监控和审计 BeyondCorp 访问决策
 
@@ -231,26 +246,6 @@ gcloud alpha monitoring policies create \
   --condition-threshold-duration=300s \
   --notification-channels=projects/PROJECT_ID/notificationChannels/CHANNEL_ID
 ```
-
-## 核心概念
-
-| 术语 | 定义 |
-|------|------|
-| BeyondCorp | Google 的零信任安全框架，将访问控制从网络边界转移到基于每请求的身份和设备验证 |
-| Identity-Aware Proxy（IAP）| 拦截 HTTP 请求，在转发到后端应用前验证用户身份和设备上下文的 Google Cloud 服务 |
-| Access Context Manager | 使用访问级别和服务边界定义细粒度基于属性的访问控制策略的 GCP 服务 |
-| Endpoint Verification（端点验证）| 收集设备属性（操作系统版本、加密、屏幕锁）供访问级别评估的 Chrome Enterprise 扩展 |
-| Access Levels（访问级别）| Access Context Manager 中定义资源访问最低要求（设备态势、IP 范围、地理位置）的命名条件 |
-| Chrome Enterprise Premium | Google 的商业 BeyondCorp 产品，提供威胁防护、URL 过滤、DLP 和持续访问评估 |
-
-## 工具与系统
-
-- **Google Cloud IAP**：为 GCP 托管应用执行每请求认证和授权的身份感知反向代理
-- **Access Context Manager**：基于设备属性、IP 范围和地理位置定义访问级别的策略引擎
-- **Chrome Enterprise Premium**：扩展的 BeyondCorp 能力，包括实时威胁防护和数据丢失防护
-- **Endpoint Verification**：部署为 Chrome 扩展的设备态势采集 Agent，覆盖所有企业端点
-- **BeyondCorp Enterprise Connectors**：为本地应用启用 IAP 保护的安全隧道连接器
-- **Cloud Audit Logs**：所有 IAP 访问决策的不可变日志记录，用于合规性和取证分析
 
 ## 常见场景
 

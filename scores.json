@@ -1,0 +1,10 @@
+{
+  "repo": "killvxk/cybersecurity-skills-zh",
+  "skills": [
+    { "name": "testing-for-xss-vulnerabilities-with-burpsuite", "before": 69, "after": 90 },
+    { "name": "implementing-beyondcorp-zero-trust-access-model", "before": 72, "after": 90 },
+    { "name": "hunting-for-dns-tunneling-with-zeek", "before": 78, "after": 90 },
+    { "name": "performing-ransomware-incident-response", "before": 77, "after": 85 },
+    { "name": "reverse-engineering-dotnet-malware-with-dnspy", "before": 85, "after": 90 }
+  ]
+}
